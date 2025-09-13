@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Enhanced Timeline Scheduler</title>
+<style>
+  :root{font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;line-height:1.35}
+  body{max-width:980px;margin:20px auto;padding:18px;background:#f7f8fb;color:#111;border-radius:10px;box-shadow:0 6px 18px rgba(11,22,40,0.06)}
+  h1{margin:0 0 10px;font-size:20px}
+  h2{margin:20px 0 10px;font-size:18px;color:#374151}
+  .row{display:flex;gap:8px;align-items:center}
+  input,button,textarea,select{font-size:14px;padding:8px;border:1px solid #d6d9e6;border-radius:6px;background:white}
+  input[type=datetime-local]{padding:6px 8px}
+  button{cursor:pointer;background:#2563eb;color:white;border:none}
+  button:hover{background:#1d4ed8}
+  button.ghost{background:transparent;color:#374151;border:1px solid #e6e9f2}
+  button.ghost:hover{background:#f9fafb}
+  button.success{background:#10b981}
+  button.warning{background:#f59e0b}
+  .controls{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 18px}
+  .task{background:white;padding:12px;border-radius:8px;margin:8px 0;display:flex;align-items:center;justify-content:space-between;border:1px solid #eef2ff;position:relative}
+  .task.pinned{border-left:4px solid #f59e0b;background:#fffbeb}
+  .task .meta{display:flex;gap:12px;align-items:center;flex:1}
+  .task .info{flex:1}
+  .task .title-edit{font-weight:500;cursor:pointer;padding:2px 4px;border-radius:4px}
+  .task .title-edit:hover{background:#f3f4f6}
+  .task .time-edit{font-size:13px;color:#6b7280;cursor:pointer;padding:2px 4px;border-radius:4px;margin-top:4px}
+  .task .time-edit:hover{background:#f3f4f6}
+  .small{font-size:13px;color:#6b7280}
+  .timeline{margin-top:12px}
+  .muted{color:#6b7280}
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center}
+  .full{grid-column:1/-1}
+  .actions{display:flex;gap:6px;flex-wrap:wrap}
+  .danger{background:#ef4444}
+  .danger:hover{background:#dc2626}
+  .pin-indicator{display:inline-block;margin-left:8px;color:#f59e0b;font-size:16px}
+  footer{margin-top:18px;color:#6b7280;font-size:13px}
+  .toast{position:fixed;right:18px;bottom:18px;background:#111;color:white;padding:10px 14px;border-radius:8px;opacity:0;transform:translateY(10px);transition:all .25s ease;z-index:1000}
+  .toast.show{opacity:1;transform:translateY(0)}
+  
+  /* Modal styles */
+  .modal{display:none;position:fixed;z-index:999;left:0;top:0;width:100%;height:100%;background:rgba(0,0,0,0.4)}
+  .modal.show{display:block}
+  .modal-content{background:white;margin:10% auto;padding:20px;border-radius:10px;width:90%;max-width:500px;box-shadow:0 10px 25px rgba(0,0,0,0.1)}
+  .modal h3{margin:0 0 15px}
+  .modal-buttons{display:flex;gap:8px;margin-top:15px}
+  
+  /* Notebook styles */
+  .notebook{background:white;padding:15px;border-radius:8px;margin-top:20px;border:1px solid #eef2ff}
+  .note-entry{background:#f9fafb;padding:10px;border-radius:6px;margin:8px 0;border:1px solid #e5e7eb}
+  .note-date{font-weight:500;color:#374151;margin-bottom:5px}
+  .note-text{color:#4b5563;white-space:pre-wrap}
+  .note-actions{margin-top:8px}
+  .note-form{display:grid;gap:8px;margin-bottom:15px}
+  
+  /* Insert task styles */
+  .insert-btn{position:absolute;left:50%;transform:translateX(-50%) translateY(-50%);top:0;background:#10b981;padding:4px 8px;font-size:12px;border-radius:4px;opacity:0;transition:opacity 0.2s}
+  .task:hover .insert-btn{opacity:1}
+  
+  /* Edit inline styles */
+  .inline-edit{border:1px solid #3b82f6;background:#eff6ff;padding:2px 6px;border-radius:4px;width:auto;min-width:100px}
+  
+  @media (max-width:640px){
+    .form-grid{grid-template-columns:1fr}
+    .modal-content{width:95%;margin:5% auto}
+    .actions{flex-direction:column;align-items:stretch}
+    .actions button{width:100%}
+  }
+</style>
+</head>
+<body>
+<h1>Enhanced Timeline Scheduler</h1>
+<p class="muted">Schedule tasks with full control over timing, pinning, and notifications.</p>
+
+<div style="background:#fff;padding:12px;border-radius:8px;border:1px solid #eef2ff">
+  <div class="form-grid">
+    <label>Title <input id="title" placeholder="Study for math..." /></label>
+    <label>Start <input id="start" type="datetime-local" /></label>
+    <label>End <input id="end" type="datetime-local" /></label>
+    <label class="full">
+      <input type="checkbox" id="pinTask" /> Pin this task (protected from delays)
+    </label>
+    <div class="full row" style="justify-content:flex-end">
+      <button id="addBtn">Add task</button>
+      <button id="clearAll" class="ghost" style="margin-left:6px">Clear all</button>
+    </div>
+  </div>
+</div>
+
+<div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+  <label style="display:flex;gap:8px;align-items:center">
+    Delay (minutes):
+    <input id="delay" type="number" min="0" style="width:100px" />
+  </label>
+  <button id="applyDelay">Apply delay</button>
+  <span class="muted">Click to choose delay application mode</span>
+</div>
+
+<div class="timeline" id="timeline"></div>
+
+<!-- Notebook Section -->
+<h2>📓 Task Notes</h2>
+<div class="notebook">
+  <div class="note-form">
+    <input type="date" id="noteDate" />
+    <textarea id="noteText" placeholder="Enter your notes here..." rows="3" style="width:100%"></textarea>
+    <button id="addNote" class="success">Add Note</button>
+  </div>
+  <div id="notesContainer"></div>
+</div>
+
+<footer>💡 Tips: Click on task titles or times to edit them inline. Pin tasks to protect them from delays. Insert new tasks between existing ones.</footer>
+
+<!-- Delay Options Modal -->
+<div id="delayModal" class="modal">
+  <div class="modal-content">
+    <h3>Choose Delay Application Mode</h3>
+    <p>How would you like to apply the delay?</p>
+    <div class="modal-buttons">
+      <button id="delayAll" class="warning">Apply to ALL tasks (including past)</button>
+      <button id="delayFuture" class="success">Apply only to current/future tasks</button>
+      <button id="cancelDelay" class="ghost">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Task Options Modal -->
+<div id="deleteModal" class="modal">
+  <div class="modal-content">
+    <h3>Delete Task Options</h3>
+    <p>How should other tasks be affected?</p>
+    <div class="modal-buttons">
+      <button id="deleteKeep" class="warning">Keep other tasks unchanged</button>
+      <button id="deletePush" class="success">Push back subsequent tasks</button>
+      <button id="cancelDelete" class="ghost">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+(function(){
+  const LS_KEY = 'timeline_scheduler_tasks_v2';
+  const NOTES_KEY = 'timeline_scheduler_notes_v1';
+  let deleteTargetId = null;
+  let currentTimers = {};
+
+  function uid(){ return Math.floor(Math.random()*1e9).toString(36) + Date.now().toString(36) }
+
+  function loadTasks(){ try { return JSON.parse(localStorage.getItem(LS_KEY) || '[]') } catch(e){ return [] } }
+  function saveTasks(tasks){ localStorage.setItem(LS_KEY, JSON.stringify(tasks)); render(); showToast('Saved') }
+  
+  function loadNotes(){ try { return JSON.parse(localStorage.getItem(NOTES_KEY) || '[]') } catch(e){ return [] } }
+  function saveNotes(notes){ localStorage.setItem(NOTES_KEY, JSON.stringify(notes)); renderNotes() }
+
+  function parseDT(v){ if(!v) return null; const t = new Date(v); return isNaN(t.getTime())? null : t.getTime() }
+  function fmtDT(ms){ 
+    if(!ms) return '-'; 
+    const d = new Date(ms); 
+    return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0') 
+  }
+  function toInputDT(ms){
+    if(!ms) return '';
+    const d = new Date(ms);
+    return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+'T'+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  }
+
+  const titleI = document.getElementById('title'), startI = document.getElementById('start'), endI = document.getElementById('end');
+  const addBtn = document.getElementById('addBtn'), timeline = document.getElementById('timeline');
+  const clearAll = document.getElementById('clearAll'), delayI = document.getElementById('delay'), applyDelay = document.getElementById('applyDelay');
+  const toast = document.getElementById('toast'), pinTask = document.getElementById('pinTask');
+  const delayModal = document.getElementById('delayModal'), deleteModal = document.getElementById('deleteModal');
+  const noteDate = document.getElementById('noteDate'), noteText = document.getElementById('noteText');
+  const addNote = document.getElementById('addNote'), notesContainer = document.getElementById('notesContainer');
+
+  // Set today's date as default for notes
+  noteDate.valueAsDate = new Date();
+
+  function showToast(msg){
+    toast.textContent = msg; toast.classList.add('show');
+    clearTimeout(toast.hideT); toast.hideT = setTimeout(()=> toast.classList.remove('show'), 2200);
+  }
+
+  // Request notification permission
+  if("Notification" in window && Notification.permission !== "granted"){
+    Notification.requestPermission();
+  }
+
+  function sendNotification(title, body){
+    if("Notification" in window && Notification.permission === "granted"){
+      new Notification(title, { body, icon: '📅' });
+    }
+  }
+
+  function startTaskTimer(taskId, duration){
+    if(currentTimers[taskId]){
+      clearInterval(currentTimers[taskId].interval);
+    }
+    
+    let remaining = duration;
+    const timerEl = document.getElementById('timer-'+taskId);
+    
+    currentTimers[taskId] = {
+      interval: setInterval(() => {
+        remaining -= 1000;
+        if(remaining <= 0){
+          clearInterval(currentTimers[taskId].interval);
+          delete currentTimers[taskId];
+          if(timerEl) timerEl.textContent = 'Timer finished!';
+          sendNotification('Task Timer', 'Timer has finished!');
+        } else {
+          const mins = Math.floor(remaining / 60000);
+          const secs = Math.floor((remaining % 60000) / 1000);
+          if(timerEl) timerEl.textContent = `${mins}:${String(secs).padStart(2,'0')}`;
+        }
+      }, 1000)
+    };
+  }
+
+  function checkTaskNotifications(){
+    const now = Date.now();
+    const tasks = loadTasks();
+    tasks.forEach(t => {
+      const startDiff = Math.abs(t.start - now);
+      const endDiff = Math.abs(t.end - now);
+      
+      if(startDiff < 60000 && !t.startNotified){
+        sendNotification('Task Starting', `"${t.title}" is starting now!`);
+        t.startNotified = true;
+        saveTasks(tasks);
+      }
+      if(endDiff < 60000 && !t.endNotified){
+        sendNotification('Task Ending', `"${t.title}" is ending now!`);
+        t.endNotified = true;
+        saveTasks(tasks);
+      }
+    });
+  }
+
+  // Check for notifications every 30 seconds
+  setInterval(checkTaskNotifications, 30000);
+
+  function makeEditable(el, value, onSave){
+    const input = document.createElement('input');
+    input.className = 'inline-edit';
+    input.value = value;
+    input.onblur = () => {
+      onSave(input.value);
+      el.style.display = '';
+      input.remove();
+    };
+    input.onkeydown = (e) => {
+      if(e.key === 'Enter') input.blur();
+      if(e.key === 'Escape') {
+        el.style.display = '';
+        input.remove();
+      }
+    };
+    el.style.display = 'none';
+    el.parentNode.insertBefore(input, el);
+    input.focus();
+    input.select();
+  }
+
+  function makeTimeEditable(el, startMs, endMs, onSave){
+    const container = document.createElement('div');
+    container.style.display = 'flex';
+    container.style.gap = '8px';
+    
+    const startInput = document.createElement('input');
+    startInput.type = 'datetime-local';
+    startInput.value = toInputDT(startMs);
+    startInput.className = 'inline-edit';
+    
+    const endInput = document.createElement('input');
+    endInput.type = 'datetime-local';
+    endInput.value = toInputDT(endMs);
+    endInput.className = 'inline-edit';
+    
+    const saveBtn = document.createElement('button');
+    saveBtn.textContent = '✓';
+    saveBtn.style.padding = '4px 8px';
+    
+    const save = () => {
+      const newStart = parseDT(startInput.value);
+      const newEnd = parseDT(endInput.value);
+      if(newStart && newEnd && newEnd > newStart){
+        onSave(newStart, newEnd);
+        el.style.display = '';
+        container.remove();
+      } else {
+        alert('Invalid times');
+      }
+    };
+    
+    saveBtn.onclick = save;
+    startInput.onkeydown = endInput.onkeydown = (e) => {
+      if(e.key === 'Enter') save();
+      if(e.key === 'Escape') {
+        el.style.display = '';
+        container.remove();
+      }
+    };
+    
+    container.appendChild(startInput);
+    container.appendChild(endInput);
+    container.appendChild(saveBtn);
+    
+    el.style.display = 'none';
+    el.parentNode.insertBefore(container, el);
+    startInput.focus();
+  }
+
+  function insertTaskBetween(afterId){
+    const tasks = loadTasks().sort((a,b) => a.start - b.start);
+    const afterIndex = tasks.findIndex(t => t.id === afterId);
+    if(afterIndex === -1) return;
+    
+    const afterTask = tasks[afterIndex];
+    const beforeTask = afterIndex < tasks.length - 1 ? tasks[afterIndex + 1] : null;
+    
+    const title = prompt('New task title:');
+    if(!title) return;
+    
+    const duration = parseInt(prompt('Duration in minutes:', '30'), 10);
+    if(!duration || duration <= 0) return;
+    
+    const newTask = {
+      id: uid(),
+      title: title.trim(),
+      start: afterTask.end,
+      end: afterTask.end + (duration * 60000),
+      pinned: false
+    };
+    
+    // Push forward all subsequent tasks
+    const pushAmount = duration * 60000;
+    for(let i = afterIndex + 1; i < tasks.length; i++){
+      if(!tasks[i].pinned){
+        tasks[i].start += pushAmount;
+        tasks[i].end += pushAmount;
+      }
+    }
+    
+    tasks.splice(afterIndex + 1, 0, newTask);
+    saveTasks(tasks);
+  }
+
+  function render(){
+    const tasks = loadTasks().sort((a,b)=> a.start - b.start);
+    timeline.innerHTML = '';
+    if(tasks.length===0){ timeline.innerHTML = '<p class="muted">No tasks yet.</p>'; return }
+    
+    tasks.forEach((t, idx) => {
+      const el = document.createElement('div');
+      el.className = 'task' + (t.pinned ? ' pinned' : '');
+      el.style.position = 'relative';
+      
+      // Insert button (shown between tasks)
+      if(idx < tasks.length - 1){
+        const insertBtn = document.createElement('button');
+        insertBtn.className = 'insert-btn';
+        insertBtn.textContent = '+ Insert task here';
+        insertBtn.onclick = () => insertTaskBetween(t.id);
+        insertBtn.style.bottom = '-20px';
+        el.appendChild(insertBtn);
+      }
+      
+      const left = document.createElement('div');
+      left.className = 'meta';
+      
+      const info = document.createElement('div');
+      info.className = 'info';
+      
+      const titleDiv = document.createElement('div');
+      titleDiv.className = 'title-edit';
+      titleDiv.textContent = t.title;
+      if(t.pinned) titleDiv.innerHTML += '<span class="pin-indicator">📌</span>';
+      titleDiv.onclick = () => {
+        makeEditable(titleDiv, t.title, (newTitle) => {
+          const tasks = loadTasks();
+          const task = tasks.find(x => x.id === t.id);
+          if(task && newTitle.trim()){
+            task.title = newTitle.trim();
+            saveTasks(tasks);
+          }
+        });
+      };
+      
+      const timeDiv = document.createElement('div');
+      timeDiv.className = 'time-edit';
+      timeDiv.textContent = fmtDT(t.start) + ' — ' + fmtDT(t.end);
+      timeDiv.onclick = () => {
+        makeTimeEditable(timeDiv, t.start, t.end, (newStart, newEnd) => {
+          const tasks = loadTasks();
+          const task = tasks.find(x => x.id === t.id);
+          if(task){
+            task.start = newStart;
+            task.end = newEnd;
+            saveTasks(tasks);
+          }
+        });
+      };
+      
+      const timerDiv = document.createElement('div');
+      timerDiv.className = 'small';
+      timerDiv.id = 'timer-' + t.id;
+      
+      info.appendChild(titleDiv);
+      info.appendChild(timeDiv);
+      info.appendChild(timerDiv);
+      left.appendChild(info);
+
+      const right = document.createElement('div');
+      right.className = 'actions';
+      
+      const startBtn = document.createElement('button');
+      startBtn.className = 'success';
+      startBtn.textContent = '▶ Start Timer';
+      startBtn.onclick = () => {
+        const duration = t.end - t.start;
+        startTaskTimer(t.id, duration);
+        showToast('Timer started for ' + t.title);
+      };
+      
+      const pinBtn = document.createElement('button');
+      pinBtn.className = t.pinned ? 'warning' : 'ghost';
+      pinBtn.textContent = t.pinned ? '📌 Unpin' : '📌 Pin';
+      pinBtn.onclick = () => {
+        const tasks = loadTasks();
+        const task = tasks.find(x => x.id === t.id);
+        if(task){
+          task.pinned = !task.pinned;
+          saveTasks(tasks);
+        }
+      };
+      
+      const del = document.createElement('button');
+      del.className = 'danger';
+      del.textContent = 'Delete';
+      del.onclick = () => {
+        deleteTargetId = t.id;
+        deleteModal.classList.add('show');
+      };
+      
+      right.appendChild(startBtn);
+      right.appendChild(pinBtn);
+      right.appendChild(del);
+
+      el.appendChild(left);
+      el.appendChild(right);
+      timeline.appendChild(el);
+    });
+  }
+
+  function renderNotes(){
+    const notes = loadNotes().sort((a,b) => b.date - a.date);
+    notesContainer.innerHTML = '';
+    
+    if(notes.length === 0){
+      notesContainer.innerHTML = '<p class="muted">No notes yet.</p>';
+      return;
+    }
+    
+    notes.forEach(note => {
+      const noteEl = document.createElement('div');
+      noteEl.className = 'note-entry';
+      
+      const dateEl = document.createElement('div');
+      dateEl.className = 'note-date';
+      dateEl.textContent = new Date(note.date).toLocaleDateString();
+      
+      const textEl = document.createElement('div');
+      textEl.className = 'note-text';
+      textEl.textContent = note.text;
+      
+      const actionsEl = document.createElement('div');
+      actionsEl.className = 'note-actions';
+      
+      const deleteBtn = document.createElement('button');
+      deleteBtn.className = 'danger';
+      deleteBtn.textContent = 'Delete';
+      deleteBtn.style.fontSize = '12px';
+      deleteBtn.style.padding = '4px 8px';
+      deleteBtn.onclick = () => {
+        const notes = loadNotes().filter(n => n.id !== note.id);
+        saveNotes(notes);
+      };
+      
+      actionsEl.appendChild(deleteBtn);
+      noteEl.appendChild(dateEl);
+      noteEl.appendChild(textEl);
+      noteEl.appendChild(actionsEl);
+      notesContainer.appendChild(noteEl);
+    });
+  }
+
+  function addTask(){
+    const title = titleI.value.trim();
+    const s = parseDT(startI.value);
+    const e = parseDT(endI.value);
+    if(!title){ alert('Title required'); return }
+    if(!s || !e){ alert('Start and end must be valid'); return }
+    if(e <= s){ alert('End must be after start'); return }
+    
+    const tasks = loadTasks();
+    tasks.push({ 
+      id: uid(), 
+      title, 
+      start: s, 
+      end: e,
+      pinned: pinTask.checked,
+      startNotified: false,
+      endNotified: false
+    });
+    saveTasks(tasks);
+    titleI.value='';
+    startI.value='';
+    endI.value='';
+    pinTask.checked = false;
+  }
+
+  function deleteAll(){
+    if(!confirm('Clear all tasks?')) return;
+    localStorage.removeItem(LS_KEY);
+    render();
+    showToast('Cleared');
+  }
+
+  function applyDelayToAll(ms){
+    const tasks = loadTasks();
+    tasks.forEach(t => {
+      if(!t.pinned){
+        t.start += ms;
+        t.end += ms;
+      }
+    });
+    saveTasks(tasks);
+  }
+
+  function applyDelayToFuture(ms){
+    const now = Date.now();
+    const tasks = loadTasks().sort((a,b) => a.start - b.start);
+    
+    // Find running task
+    const running = tasks.find(t => t.start <= now && t.end >= now);
+    if(running && !running.pinned){
+      running.end += ms;
+    }
+    
+    // Shift future tasks
+    tasks.forEach(t => {
+      if(t.id !== (running && running.id) && t.start >= now && !t.pinned){
+        t.start += ms;
+        t.end += ms;
+      }
+    });
+    
+    saveTasks(tasks);
+  }
+
+  // Event Listeners
+  addBtn.addEventListener('click', addTask);
+  clearAll.addEventListener('click', deleteAll);
+  
+  applyDelay.addEventListener('click', () => {
+    const m = parseInt(delayI.value || '0', 10);
+    if(isNaN(m) || m <= 0){ 
+      alert('Enter minutes > 0'); 
+      return;
+    }
+    delayModal.classList.add('show');
+  });
+  
+  document.getElementById('delayAll').addEventListener('click', () => {
+    const m = parseInt(delayI.value || '0', 10);
+    const ms = m * 60000;
+    applyDelayToAll(ms);
+    delayModal.classList.remove('show');
+    showToast('Applied delay of ' + m + ' minutes to all unpinned tasks');
+    delayI.value = '';
+  });
+  
+  document.getElementById('delayFuture').addEventListener('click', () => {
+    const m = parseInt(delayI.value || '0', 10);
+    const ms = m * 60000;
+    applyDelayToFuture(ms);
+    delayModal.classList.remove('show');
+    showToast('Applied delay of ' + m + ' minutes to current/future unpinned tasks');
+    delayI.value = '';
+  });
+  
+  document.getElementById('cancelDelay').addEventListener('click', () => {
+    delayModal.classList.remove('show');
+  });
+  
+  document.getElementById('deleteKeep').addEventListener('click', () => {
+    if(deleteTargetId){
+      const tasks = loadTasks().filter(t => t.id !== deleteTargetId);
+      saveTasks(tasks);
+      deleteModal.classList.remove('show');
+      deleteTargetId = null;
+    }
+  });
+  
+  document.getElementById('deletePush').addEventListener('click', () => {
+    if(deleteTargetId){
+      const tasks = loadTasks().sort((a,b) => a.start - b.start);
+      const targetTask = tasks.find(t => t.id === deleteTargetId);
+      if(targetTask){
+        const duration = targetTask.end - targetTask.start;
+        const targetIndex = tasks.findIndex(t => t.id === deleteTargetId);
+        
+        // Remove the task
+        tasks.splice(targetIndex, 1);
+        
+        // Push back subsequent tasks
+        for(let i = targetIndex; i < tasks.length; i++){
+          if(!tasks[i].pinned){
+            tasks[i].start -= duration;
+            tasks[i].end -= duration;
+          }
+        }
+        
+        saveTasks(tasks);
+      }
+      deleteModal.classList.remove('show');
+      deleteTargetId = null;
+    }
+  });
+  
+  document.getElementById('cancelDelete').addEventListener('click', () => {
+    deleteModal.classList.remove('show');
+    deleteTargetId = null;
+  });
+  
+  addNote.addEventListener('click', () => {
+    const date = noteDate.value;
+    const text = noteText.value.trim();
+    
+    if(!date || !text){
+      alert('Please enter both date and note text');
+      return;
+    }
+    
+    const notes = loadNotes();
+    notes.push({
+      id: uid(),
+      date: new Date(date).getTime(),
+      text: text
+    });
+    saveNotes(notes);
+    noteText.value = '';
+    showToast('Note added');
+  });
+  
+  // Close modals when clicking outside
+  window.onclick = (e) => {
+    if(e.target === delayModal) delayModal.classList.remove('show');
+    if(e.target === deleteModal) deleteModal.classList.remove('show');
+  };
+
+  // Initial render
+  render();
+  renderNotes();
+})();
+</script>
+</body>
+</html>
